@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -14,7 +15,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+} from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GlassSheetBackground } from "@/components/GlassSheetBackground";
@@ -89,16 +93,21 @@ function PinPhotoFrame({ uri }: { uri: string }) {
       }}
     >
       <Image
-        source={{ uri }}
+        source={{ cache: "force-cache", uri }}
         style={StyleSheet.absoluteFill}
         resizeMode="cover"
         blurRadius={22}
         accessibilityElementsHidden
         importantForAccessibility="no"
       />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.28)" }]} />
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: "rgba(0,0,0,0.28)" },
+        ]}
+      />
       <Image
-        source={{ uri }}
+        source={{ cache: "force-cache", uri }}
         style={{ width: "100%", height: "100%" }}
         resizeMode="contain"
       />
@@ -212,7 +221,14 @@ function IconHeaderButton({
       style={{ borderRadius: 999, overflow: "hidden" }}
     >
       <GlassView radius={999} intensity={30}>
-        <View style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center" }}>
+        <View
+          style={{
+            width: 38,
+            height: 38,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
           {loading ? (
             <ActivityIndicator size="small" color={color} />
           ) : (
@@ -221,6 +237,125 @@ function IconHeaderButton({
         </View>
       </GlassView>
     </Pressable>
+  );
+}
+
+function MosaicTile({
+  photo,
+  onOpen,
+  flex = 1,
+}: {
+  photo: PinPhoto;
+  onOpen: (uri: string) => void;
+  flex?: number;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Open photo fullscreen"
+      onPress={() => onOpen(photo.url)}
+      style={{ flex, overflow: "hidden", backgroundColor: "#050c0c" }}
+    >
+      <Image
+        source={{ cache: "force-cache", uri: photo.url }}
+        style={{ width: "100%", height: "100%" }}
+        resizeMode="cover"
+      />
+    </Pressable>
+  );
+}
+function PhotoMosaic({
+  photos,
+  onOpen,
+}: {
+  photos: PinPhoto[];
+  onOpen: (uri: string) => void;
+}) {
+  const remaining = photos.slice(1);
+  return (
+    <View>
+      <View
+        style={{
+          height: PHOTO_WIDTH * 0.9,
+          borderRadius: 16,
+          overflow: "hidden",
+        }}
+      >
+        <MosaicTile photo={photos[0]} onOpen={onOpen} />
+      </View>
+      {remaining.map((photo, index) => {
+        if (index % 3 !== 0) return null;
+        const group = remaining.slice(index, index + 3);
+        const mirror = Math.floor(index / 3) % 2 === 1;
+        const slots = [
+          { left: 0, top: 0.05, width: 0.62, height: 0.36 },
+          { left: 0.68, top: 0.12, width: 0.32, height: 0.6 },
+          { left: 0.1, top: 0.46, width: 0.5, height: 0.32 },
+        ];
+        return (
+          <View
+            key={photo.id}
+            style={{
+              height:
+                PHOTO_WIDTH *
+                (group.length === 1 ? 0.45 : group.length === 2 ? 0.74 : 0.8),
+            }}
+          >
+            {group.map((item, slot) => {
+              const box = slots[slot];
+              return (
+                <View
+                  key={item.id}
+                  style={{
+                    position: "absolute",
+                    left:
+                      PHOTO_WIDTH *
+                      (mirror ? 1 - box.left - box.width : box.left),
+                    top: PHOTO_WIDTH * box.top,
+                    width: PHOTO_WIDTH * box.width,
+                    height: PHOTO_WIDTH * box.height,
+                    borderRadius: 12,
+                    overflow: "hidden",
+                  }}
+                >
+                  <MosaicTile photo={item} onOpen={onOpen} />
+                </View>
+              );
+            })}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+type PhotoLayout = "slideshow" | "collage" | "strips";
+
+function PhotoStrips({
+  photos,
+  onOpen,
+}: {
+  photos: PinPhoto[];
+  onOpen: (uri: string) => void;
+}) {
+  const visible = Math.min(photos.length, 5);
+  const width = Math.max(72, (PHOTO_WIDTH - (visible - 1) * 2) / visible);
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={photos.length > 5}
+      nestedScrollEnabled
+      contentContainerStyle={{ gap: 2 }}
+    >
+      {photos.map((photo) => (
+        <View
+          key={photo.id}
+          style={{ width, height: PHOTO_WIDTH * 0.8, overflow: "hidden" }}
+        >
+          <MosaicTile photo={photo} onOpen={onOpen} />
+        </View>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -243,11 +378,56 @@ export function PinDetails({
   const palette = getPalette(scheme);
   const [deleting, setDeleting] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
-
+  const [viewerUri, setViewerUri] = useState<string | null>(null);
+  const [photoLayout, setPhotoLayout] = useState<PhotoLayout>("collage");
+  const [layoutReady, setLayoutReady] = useState(false);
+  const [savingLayout, setSavingLayout] = useState(false);
+  const layoutKey = pin?.id ? `memoire:photo-layout:${pin.id}` : null;
+  useEffect(() => {
+    let active = true;
+    setLayoutReady(false);
+    setPhotoLayout("collage");
+    if (layoutKey) {
+      AsyncStorage.getItem(layoutKey)
+        .then((value) => {
+          if (
+            active &&
+            (value === "slideshow" || value === "collage" || value === "strips")
+          )
+            setPhotoLayout(value);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setLayoutReady(true);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [layoutKey]);
+  const choosePhotoLayout = async (layout: PhotoLayout) => {
+    if (!layoutKey || savingLayout) return;
+    setSavingLayout(true);
+    setPhotoLayout(layout);
+    setPhotoIndex(0);
+    try {
+      await AsyncStorage.setItem(layoutKey, layout);
+    } catch {
+      Alert.alert("Layout not saved", "Please try again.");
+    } finally {
+      setSavingLayout(false);
+    }
+  };
   const isOwner = !!pin && pin.owner?.id === currentUserId;
-  const sortedPhotos = useMemo(() => (pin ? sortPhotos(pin.photos) : []), [pin]);
-  const { gesture: dragGesture, style: dragStyle, reset: resetDrag } =
-    useDragToDismiss(onClose, !deleting);
+  const sortedPhotos = useMemo(
+    () => (pin ? sortPhotos(pin.photos) : []),
+    [pin],
+  );
+  const {
+    gesture: dragGesture,
+    style: dragStyle,
+    reset: resetDrag,
+  } = useDragToDismiss(onClose, !deleting);
 
   // Land back on the first photo (and the top of the sheet) whenever a
   // different pin opens, so nothing resumes mid-scroll/mid-drag from the
@@ -255,6 +435,7 @@ export function PinDetails({
   // snapping the sheet back to the top while the modal is still playing its
   // closing animation is what made a drag-down flick back up at the end.
   useEffect(() => {
+    setViewerUri(null);
     if (!pin) return;
     setPhotoIndex(0);
     resetDrag();
@@ -347,7 +528,11 @@ export function PinDetails({
 
                     {/* Header */}
                     <View className="flex-row items-center justify-between px-5 py-3">
-                      <HeaderPill label="Close" color={palette.accent} onPress={onClose} />
+                      <HeaderPill
+                        label="Close"
+                        color={palette.accent}
+                        onPress={onClose}
+                      />
                       {isOwner ? (
                         <View className="flex-row items-center gap-2">
                           {onEdit && pin ? (
@@ -374,53 +559,255 @@ export function PinDetails({
                 </GestureDetector>
 
                 {pin ? (
-                  <ScrollView className="flex-1" contentContainerClassName="px-5 pb-10 pt-8">
+                  <ScrollView
+                    className="flex-1"
+                    contentContainerClassName="px-5 pb-10 pt-8"
+                  >
                     {/* Photos */}
+                    {sortedPhotos.length > 1 && layoutReady && (
+                      <View style={{ marginBottom: 14 }}>
+                        <Text
+                          style={{
+                            color: palette.text,
+                            fontSize: 13,
+                            fontWeight: "600",
+                            marginBottom: 8,
+                          }}
+                        >
+                          Photo layout
+                        </Text>
+                        <View style={{ flexDirection: "row", gap: 8 }}>
+                          {(["slideshow", "collage", "strips"] as const).map(
+                            (layout) => (
+                              <Pressable
+                                key={layout}
+                                accessibilityRole="radio"
+                                accessibilityState={{
+                                  selected: photoLayout === layout,
+                                  disabled: savingLayout,
+                                }}
+                                disabled={savingLayout}
+                                onPress={() => choosePhotoLayout(layout)}
+                                style={{
+                                  flex: 1,
+                                  minHeight: 48,
+                                  borderRadius: 12,
+                                  borderWidth: 1,
+                                  borderColor:
+                                    photoLayout === layout
+                                      ? palette.text
+                                      : "transparent",
+                                  backgroundColor: palette.surface2,
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  flexDirection: "row",
+                                  gap: 6,
+                                }}
+                              >
+                                <Feather
+                                  name={
+                                    layout === "slideshow"
+                                      ? "image"
+                                      : layout === "collage"
+                                        ? "grid"
+                                        : "columns"
+                                  }
+                                  size={16}
+                                  color={
+                                    photoLayout === layout
+                                      ? palette.text
+                                      : palette.text
+                                  }
+                                />
+                                <Text
+                                  style={{
+                                    color:
+                                      photoLayout === layout
+                                        ? palette.text
+                                        : palette.text,
+                                    fontSize: 12,
+                                    fontWeight: "600",
+                                  }}
+                                >
+                                  {layout === "slideshow"
+                                    ? "Slideshow"
+                                    : layout === "collage"
+                                      ? "Collage"
+                                      : "Strips"}
+                                </Text>
+                              </Pressable>
+                            ),
+                          )}
+                        </View>
+                        <Text
+                          style={{
+                            color: palette.text,
+                            opacity: 0.6,
+                            fontSize: 11,
+                            marginTop: 6,
+                          }}
+                        >
+                          Saved on this device
+                        </Text>
+                      </View>
+                    )}
+
                     {sortedPhotos.length > 0 ? (
                       <View
                         style={{
                           borderRadius: 20,
                           overflow: "hidden",
-                          backgroundColor: palette.surface2,
+                          backgroundColor:
+                            sortedPhotos.length >= 2 &&
+                            photoLayout === "collage"
+                              ? "transparent"
+                              : palette.surface2,
                         }}
                       >
-                        <ScrollView
-                          horizontal
-                          pagingEnabled
-                          showsHorizontalScrollIndicator={false}
-                          onMomentumScrollEnd={handlePhotoScrollEnd}
-                        >
-                          {sortedPhotos.map((photo) => (
-                            <PinPhotoFrame key={photo.id} uri={photo.url} />
-                          ))}
-                        </ScrollView>
-                        {sortedPhotos.length > 1 ? (
+                        {sortedPhotos.length >= 2 && (
                           <View
-                            pointerEvents="none"
-                            className="absolute inset-x-0 bottom-2.5 flex-row items-center justify-center gap-1.5"
+                            pointerEvents={
+                              photoLayout === "collage" ? "auto" : "none"
+                            }
+                            accessibilityElementsHidden={
+                              photoLayout !== "collage"
+                            }
+                            importantForAccessibility={
+                              photoLayout === "collage"
+                                ? "auto"
+                                : "no-hide-descendants"
+                            }
+                            style={{
+                              position:
+                                photoLayout === "collage"
+                                  ? "relative"
+                                  : "absolute",
+                              width: "100%",
+                              opacity: photoLayout === "collage" ? 1 : 0,
+                            }}
                           >
-                            {sortedPhotos.map((photo, i) => (
-                              <View
-                                key={photo.id}
-                                style={{
-                                  width: i === photoIndex ? 14 : 5.5,
-                                  height: 5.5,
-                                  borderRadius: 3,
-                                  backgroundColor:
-                                    i === photoIndex
-                                      ? "#ffffff"
-                                      : "rgba(255,255,255,0.45)",
-                                }}
-                              />
-                            ))}
+                            <PhotoMosaic
+                              photos={sortedPhotos}
+                              onOpen={setViewerUri}
+                            />
                           </View>
-                        ) : null}
+                        )}
+                        {sortedPhotos.length >= 2 && (
+                          <View
+                            pointerEvents={
+                              photoLayout === "strips" ? "auto" : "none"
+                            }
+                            accessibilityElementsHidden={
+                              photoLayout !== "strips"
+                            }
+                            importantForAccessibility={
+                              photoLayout === "strips"
+                                ? "auto"
+                                : "no-hide-descendants"
+                            }
+                            style={{
+                              position:
+                                photoLayout === "strips"
+                                  ? "relative"
+                                  : "absolute",
+                              width: "100%",
+                              opacity: photoLayout === "strips" ? 1 : 0,
+                            }}
+                          >
+                            <PhotoStrips
+                              photos={sortedPhotos}
+                              onOpen={setViewerUri}
+                            />
+                          </View>
+                        )}
+                        <View
+                          pointerEvents={
+                            sortedPhotos.length < 2 ||
+                            photoLayout === "slideshow"
+                              ? "auto"
+                              : "none"
+                          }
+                          accessibilityElementsHidden={
+                            sortedPhotos.length >= 2 &&
+                            photoLayout !== "slideshow"
+                          }
+                          importantForAccessibility={
+                            sortedPhotos.length < 2 ||
+                            photoLayout === "slideshow"
+                              ? "auto"
+                              : "no-hide-descendants"
+                          }
+                          style={{
+                            position:
+                              sortedPhotos.length < 2 ||
+                              photoLayout === "slideshow"
+                                ? "relative"
+                                : "absolute",
+                            width: "100%",
+                            opacity:
+                              sortedPhotos.length < 2 ||
+                              photoLayout === "slideshow"
+                                ? 1
+                                : 0,
+                          }}
+                        >
+                          <>
+                            <ScrollView
+                              horizontal
+                              pagingEnabled
+                              showsHorizontalScrollIndicator={false}
+                              onMomentumScrollEnd={handlePhotoScrollEnd}
+                            >
+                              {sortedPhotos.map((photo) => (
+                                <Pressable
+                                  key={photo.id}
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Open photo fullscreen"
+                                  onPress={() => setViewerUri(photo.url)}
+                                >
+                                  <PinPhotoFrame uri={photo.url} />
+                                </Pressable>
+                              ))}
+                            </ScrollView>
+                            {sortedPhotos.length > 1 ? (
+                              <View
+                                pointerEvents="none"
+                                className="absolute inset-x-0 bottom-2.5 flex-row items-center justify-center gap-1.5"
+                              >
+                                {sortedPhotos.map((photo, i) => (
+                                  <View
+                                    key={photo.id}
+                                    style={{
+                                      width: i === photoIndex ? 14 : 5.5,
+                                      height: 5.5,
+                                      borderRadius: 3,
+                                      backgroundColor:
+                                        i === photoIndex
+                                          ? "#ffffff"
+                                          : "rgba(255,255,255,0.45)",
+                                    }}
+                                  />
+                                ))}
+                              </View>
+                            ) : null}
+                          </>
+                        </View>
                       </View>
                     ) : (
-                      <View style={{ height: 160, borderRadius: 20, overflow: "hidden" }}>
+                      <View
+                        style={{
+                          height: 160,
+                          borderRadius: 20,
+                          overflow: "hidden",
+                        }}
+                      >
                         <GlassView radius={20} intensity={20}>
                           <View className="flex-1 items-center justify-center">
-                            <Feather name="image" size={28} color={palette.textDim} />
+                            <Feather
+                              name="image"
+                              size={28}
+                              color={palette.textDim}
+                            />
                             <Text
                               className="mt-2 text-sm font-outfit"
                               style={{ color: palette.textDim }}
@@ -457,7 +844,11 @@ export function PinDetails({
                       )}
 
                       <View className="flex-row items-center gap-1.5 pt-1">
-                        <Feather name="map-pin" size={12} color={palette.textDim} />
+                        <Feather
+                          name="map-pin"
+                          size={12}
+                          color={palette.textDim}
+                        />
                         <Text
                           style={{
                             fontFamily: monoFont,
@@ -470,7 +861,11 @@ export function PinDetails({
                       </View>
 
                       <View className="flex-row items-center gap-1.5">
-                        <Feather name="clock" size={12} color={palette.textDim} />
+                        <Feather
+                          name="clock"
+                          size={12}
+                          color={palette.textDim}
+                        />
                         <Text
                           style={{
                             fontFamily: monoFont,
@@ -491,7 +886,11 @@ export function PinDetails({
                           className="mt-3 flex-row items-center justify-center gap-2 rounded-2xl px-4 py-3.5 active:opacity-80"
                           style={{ backgroundColor: palette.accent }}
                         >
-                          <Feather name="navigation" size={16} color={palette.accentFg} />
+                          <Feather
+                            name="navigation"
+                            size={16}
+                            color={palette.accentFg}
+                          />
                           <Text
                             className="text-base font-outfit-semibold"
                             style={{ color: palette.accentFg }}
@@ -508,6 +907,41 @@ export function PinDetails({
           </Animated.View>
         </GestureHandlerRootView>
       </SafeAreaProvider>
+      {viewerUri ? (
+        <Modal
+          visible
+          animationType="fade"
+          presentationStyle="fullScreen"
+          onRequestClose={() => setViewerUri(null)}
+        >
+          <SafeAreaProvider>
+            <SafeAreaView style={{ flex: 1, backgroundColor: "#000" }}>
+              <View style={{ flex: 1 }}>
+                <Image
+                  source={{ cache: "force-cache", uri: viewerUri }}
+                  style={{ flex: 1, width: "100%" }}
+                  resizeMode="contain"
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close photo"
+                  onPress={() => setViewerUri(null)}
+                  style={{
+                    position: "absolute",
+                    top: 12,
+                    right: 16,
+                    padding: 12,
+                    borderRadius: 24,
+                    backgroundColor: "rgba(0,0,0,0.6)",
+                  }}
+                >
+                  <Feather name="x" size={24} color="#fff" />
+                </Pressable>
+              </View>
+            </SafeAreaView>
+          </SafeAreaProvider>
+        </Modal>
+      ) : null}
     </Modal>
   );
 }
