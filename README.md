@@ -41,7 +41,7 @@ and find it again later. Pins are visible only to the person who made them.
 
 - `app/login.tsx` — email + password auth, plus guest sign-in
 - `app/(tabs)/index.tsx` — Home: full-bleed map, long-press to place a pin
-- `app/(tabs)/find.tsx` — Find: search your pins, plus live OpenStreetMap places
+- `app/(tabs)/find.tsx` — Find: search and filter your saved pins.
 - `app/(tabs)/profile.tsx` — Profile: pin collage, avatar, stats
 - `app/settings.tsx` — Appearance, display name, password, account (sign out,
   delete), privacy policy
@@ -322,3 +322,13 @@ plugin the obvious way therefore puts `NSLocationAlwaysUsageDescription` and
 Review the app wants background location when it only ever asks for
 when-in-use (`useViewerLocation` in `src/lib/distance.ts`). Fewer keys is the
 better answer here.
+
+### Geocoding service rollout
+
+Pin-country lookups on save go through the authenticated `geocode` Edge Function. The migration `20260903000000_geocode_proxy.sql` provides a shared cache, a server-side switch and a conservative claim interval before upstream requests. The per-device queue is only a client-side convenience; it does not enforce the aggregate limit.
+
+Apply the migration and deploy the Edge Function before releasing the new client. Verify the Supabase `http` extension, outgoing User-Agent, authenticated reverse lookup, disabled status, concurrent clients, cancellation and actual request spacing in staging before production. Local tests use mocks and do not verify the deployed provider or runtime headers. The new client treats failed country lookups as unavailable without blocking a pin save.
+
+Older clients that call Nominatim directly are outside this limiter. Retire or disable those clients before relying on aggregate limiting; the old GitHub Pages `geocoding.json` is not consulted by the new client. An administrator can disable the new service by setting `geocode_private.control.enabled` to `false`. Switching `base_url` also requires an HTTPS Nominatim-compatible provider, an appropriate privacy notice and cache invalidation.
+
+Local checks: `node --experimental-strip-types --test scripts/test-geocode-client.mjs`, `deno test --no-config --import-map supabase/functions/geocode/test/import.json --cached-only --allow-read supabase/functions/geocode/test/edge_test.ts`, and `./node_modules/.bin/tsc --noEmit`. The Deno test uses a local mock of `@supabase/server`; it is not an integration test.

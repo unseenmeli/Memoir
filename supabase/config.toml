@@ -76,3 +76,7 @@ verify_jwt = true
 # The function uses `auth: 'user'`, so the platform's own JWT gate is exactly
 # the right check to leave switched on.
 verify_jwt = true
+
+[functions.geocode]
+# The proxy requires a verified user JWT, including anonymous app sessions.
+verify_jwt = true

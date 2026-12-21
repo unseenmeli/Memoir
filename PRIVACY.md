@@ -1,6 +1,6 @@
 # Privacy Policy — Memoire
 
-**Last updated: 3 September 2026**
+**Last updated: 21 December 2026**
 
 Memoire is a private map diary. You save places you care about, with your own
 notes and photos. **Your pins are visible only to you.** There is no sharing,
@@ -18,9 +18,9 @@ Contact: **bnachkebia27@gmail.com** or **unseenmeli@gmail.com**.
 | Photos you add to a pin | So your places look like your places. | Stored by **Cloudinary**, a third-party image host, as *authenticated* assets: each one is reachable only through a signed URL that we generate and keep attached to your private pin. Images are resized and re-encoded before upload. |
 | Your profile picture | To show on your own profile screen. | Stored by Supabase Storage in a private bucket, readable only by your account. |
 | Pin contents — name, description, labels, and the map coordinates you chose | This is the app. | Stored by Supabase, private to your account. |
-| Approximate country, derived from your IP address | To rank place-search results in your own country first. | Your IP address is sent to **ipapi.co**, a third-party service, which returns a two-letter country code. Only that country code is stored. See ipapi.co's own privacy policy. |
-| The country a pin is in | To rank saved-pin search results, and to show how many countries you've pinned on your profile. | When you save a pin, **that pin's coordinates** — the spot you pressed on the map, not your device's location — are sent to **nominatim.openstreetmap.org**, operated by the OpenStreetMap Foundation, which returns the country they fall in. Only the two-letter country code is stored on the pin. See their privacy policy. |
-| Text you type into place search | To search OpenStreetMap for real-world places. | Sent to **nominatim.openstreetmap.org**, operated by the OpenStreetMap Foundation. See their privacy policy. |
+| The country a pin is in | To count countries on your profile. | When you save a pin, its coordinates are sent to our Supabase geocoding service and, on a cache miss, to Nominatim operated by the OpenStreetMap Foundation. Only the returned two-letter country code is stored on the pin. See their privacy policy. |
+| Text you enter in Find | To filter your saved pins. | The search runs on your phone; the text is not sent to the geocoding service. |
+
 
 ## Your device's location
 
@@ -77,9 +77,8 @@ point the link stops resolving.
 - **Supabase** — database, authentication, and profile-picture storage.
 - **Cloudinary** — pin photo storage and delivery. See Cloudinary's own privacy
   policy.
-- **ipapi.co** — IP-to-country lookup.
-- **OpenStreetMap Foundation (Nominatim)** — place search, and looking up which
-  country a pin's coordinates fall in.
+- **OpenStreetMap Foundation (Nominatim)** — pin coordinates on a cache miss. Our Supabase service uses a shared cache with hashed request keys and country-code responses. Entries are fresh for seven days; expired entries are removed on a later successful lookup.
+- **GitHub (Pages)** — hosts this privacy policy.
 - **Apple** — app distribution.
 
 ## Changes

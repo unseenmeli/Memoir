@@ -3,7 +3,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   Image,
@@ -26,12 +25,15 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AuthGate } from "@/components/AuthGate";
 import { GlassView } from "@/components/GlassView";
 import { PinComposer } from "@/components/PinComposer";
-import { PinDetails, sortPhotos, type PinRecord } from "@/components/PinDetails";
+import {
+  PinDetails,
+  sortPhotos,
+  type PinRecord,
+} from "@/components/PinDetails";
 import { ScreenBackground } from "@/components/ScreenBackground";
 import type { User } from "@/lib/auth";
 import { usePins } from "@/lib/data";
 import {
-  distanceKm,
   formatDistance,
   proximityOf,
   useViewerLocation,
@@ -42,12 +44,10 @@ import { useBootBlocker } from "@/lib/loading";
 import { useRefresh } from "@/lib/refresh";
 import { useMapFocus } from "@/lib/mapFocus";
 import { darken, getPalette, monoFont } from "@/lib/palette";
-import { usePlaceSearch, type PlaceResult } from "@/lib/places";
 import {
   pinDistanceKm,
   searchPins,
   sortByDistance,
-  useViewerCountry,
 } from "@/lib/search";
 import { collectTags, formatTag, pinTags } from "@/lib/tags";
 import { useTabBarHeight } from "@/lib/tabBar";
@@ -66,7 +66,6 @@ const SORTS = [
 type SortKey = (typeof SORTS)[number]["key"];
 
 // ODbL requires attribution wherever OpenStreetMap data is displayed.
-const PLACES_LABEL = "Places · © OpenStreetMap contributors";
 
 function SortToggle({
   filter,
@@ -349,54 +348,11 @@ function ResultRow({
   );
 }
 
-/** One live POI result: tinted tile (no photo source for these yet), name, address. */
-function PlaceRow({
-  place,
-  km,
-  tint,
-  onPress,
+function EmptyState({
+  icon,
+  title,
+  body,
 }: {
-  place: PlaceResult;
-  km: number | null;
-  tint: string;
-  onPress: () => void;
-}) {
-  return (
-    <PressableRow
-      onPress={onPress}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 14,
-        paddingHorizontal: 24,
-        paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: "rgba(128,128,128,0.14)",
-      }}
-    >
-      <TintedTile tint={tint} />
-
-      <View className="flex-1 min-w-0">
-        <Text
-          numberOfLines={1}
-          className="text-base font-outfit-semibold text-zinc-900 dark:text-zinc-50"
-        >
-          {place.name}
-        </Text>
-        <Text
-          numberOfLines={1}
-          className="mt-0.5 text-xs text-zinc-500 font-outfit dark:text-zinc-400"
-        >
-          {place.displayName}
-        </Text>
-      </View>
-
-      <DistanceTag km={km} />
-    </PressableRow>
-  );
-}
-
-function EmptyState({ icon, title, body }: {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   body: string;
@@ -427,7 +383,7 @@ function FindEmptyState({
     return (
       <EmptyState
         icon="search-outline"
-        title="No places found"
+        title="No saved pins found"
         body={`Nothing matches "${query}". Try a different spelling.`}
       />
     );
@@ -483,7 +439,6 @@ function FindContent({ user }: { user: User }) {
     );
   }
 
-  const viewerCountry = useViewerCountry();
   const viewerLocation = useViewerLocation();
   const { refreshing, onRefresh } = useRefresh();
 
@@ -512,13 +467,6 @@ function FindContent({ user }: { user: User }) {
     [pins, query, viewerLocation, selectedTags],
   );
 
-  // Live POI search (restaurants, shops, etc. from OpenStreetMap) — only
-  // saved pins are browsable without a query, so this stays idle until then.
-  const { results: places, loading: placesLoading } = usePlaceSearch(
-    trimmed,
-    viewerCountry,
-  );
-
   // With no query, this is the browse list: every pin the user owns, filtered
   // by any selected tags and ordered by the active sort.
   const browse = useMemo(() => {
@@ -534,49 +482,11 @@ function FindContent({ user }: { user: User }) {
       : [...tagged].sort((a, b) => b.createdAt - a.createdAt);
   }, [sort, pins, selectedTags, viewerLocation]);
 
-  // Rows shown in the list: plain saved pins while browsing, or saved pins +
-  // live places while searching — each in its own labeled group when both
-  // are present, unlabeled when only one kind of result exists.
-  type Row =
-    | { kind: "pin"; key: string; pin: PinRecord }
-    | { kind: "place"; key: string; place: PlaceResult }
-    | { kind: "header"; key: string; label: string };
-
-  const rows = useMemo<Row[]>(() => {
-    if (!trimmed) {
-      return browse.map((pin) => ({ kind: "pin", key: pin.id, pin }));
-    }
-
-    const pinRows: Row[] = results.map((pin) => ({
-      kind: "pin",
-      key: `pin-${pin.id}`,
-      pin,
-    }));
-    const placeRows: Row[] = places.map((place) => ({
-      kind: "place",
-      key: `place-${place.id}`,
-      place,
-    }));
-
-    if (pinRows.length && placeRows.length) {
-      return [
-        { kind: "header", key: "h-pins", label: "Your pins" },
-        ...pinRows,
-        { kind: "header", key: "h-places", label: PLACES_LABEL },
-        ...placeRows,
-      ];
-    }
-    // Attribution is required wherever OSM data is shown, so a places-only
-    // result set still gets its header — it used to fall through to a bare,
-    // unattributed list.
-    if (placeRows.length) {
-      return [
-        { kind: "header", key: "h-places", label: PLACES_LABEL },
-        ...placeRows,
-      ];
-    }
-    return pinRows;
-  }, [trimmed, browse, results, places]);
+  type Row = { kind: "pin"; key: string; pin: PinRecord };
+  const rows = useMemo<Row[]>(
+    () => (trimmed ? results : browse).map((pin) => ({ kind: "pin", key: pin.id, pin })),
+    [trimmed, results, browse],
+  );
 
   function goToPinOnMap(pin: PinRecord) {
     setSelected(null);
@@ -584,18 +494,6 @@ function FindContent({ user }: { user: User }) {
       latitude: pin.latitude,
       longitude: pin.longitude,
       pinId: pin.id,
-    });
-    router.navigate("/");
-  }
-
-  // Places have no details screen and no marker of their own — tapping one
-  // just zooms the map in on it, same as "take me to the pin" does minus the
-  // pin (there's nothing saved to show a marker for).
-  function goToPlaceOnMap(place: PlaceResult) {
-    focusPin({
-      latitude: place.latitude,
-      longitude: place.longitude,
-      pinId: `place-${place.id}`,
     });
     router.navigate("/");
   }
@@ -635,7 +533,7 @@ function FindContent({ user }: { user: User }) {
                   onChangeText={setQuery}
                   onFocus={() => setSearchFocused(true)}
                   onBlur={() => setSearchFocused(false)}
-                  placeholder="Search places"
+                  placeholder="Search saved pins"
                   placeholderTextColor={iconColor}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -681,7 +579,11 @@ function FindContent({ user }: { user: User }) {
               horizontal
               showsHorizontalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ gap: 6, paddingVertical: 12, paddingRight: 24 }}
+              contentContainerStyle={{
+                gap: 6,
+                paddingVertical: 12,
+                paddingRight: 24,
+              }}
               style={{ marginHorizontal: -24, paddingHorizontal: 24 }}
             >
               {allTags.map(({ tag, count }) => (
@@ -701,49 +603,19 @@ function FindContent({ user }: { user: User }) {
           data={rows}
           keyExtractor={(row) => row.key}
           renderItem={({ item: row, index }) => {
-            if (row.kind === "header") {
-              return (
-                <Text style={[monoLabelStyle, { paddingHorizontal: 24, paddingBottom: 8, paddingTop: 16 }]}>
-                  {`// ${row.label.toUpperCase()}`}
-                </Text>
-              );
-            }
             const tint = index % 2 === 0 ? palette.accent : palette.accent2;
             return (
-              // Stagger capped so a long list doesn't leave the last rows
-              // visibly waiting to appear.
-              <Animated.View
-                entering={FadeIn.duration(180).delay(Math.min(index, 8) * 22)}
-                layout={LinearTransition.duration(220)}
-              >
-                {row.kind === "pin" ? (
-                  <ResultRow
-                    pin={row.pin}
-                    km={pinDistanceKm(row.pin, viewerLocation)}
-                    tint={tint}
-                    onPress={() => setSelected(row.pin)}
-                  />
-                ) : (
-                  <PlaceRow
-                    place={row.place}
-                    km={
-                      viewerLocation
-                        ? distanceKm(viewerLocation, {
-                            latitude: row.place.latitude,
-                            longitude: row.place.longitude,
-                          })
-                        : null
-                    }
-                    tint={tint}
-                    onPress={() => goToPlaceOnMap(row.place)}
-                  />
-                )}
+              <Animated.View entering={FadeIn.duration(180).delay(Math.min(index, 8) * 22)} layout={LinearTransition.duration(220)}>
+                <ResultRow pin={row.pin} km={pinDistanceKm(row.pin, viewerLocation)} tint={tint} onPress={() => setSelected(row.pin)} />
               </Animated.View>
             );
           }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={{ paddingTop: 8, paddingBottom: barHeight + 24 }}
+          contentContainerStyle={{
+            paddingTop: 8,
+            paddingBottom: barHeight + 24,
+          }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -754,60 +626,49 @@ function FindContent({ user }: { user: User }) {
             />
           }
           // Only label the browse list — search results are self-explanatory
-          // (the "Your pins" / "Places" headers live in `rows` instead).
           ListHeaderComponent={
             !trimmed ? (
-              <Text style={[monoLabelStyle, { paddingHorizontal: 24, paddingBottom: 8, paddingTop: 4 }]}>
+              <Text
+                style={[
+                  monoLabelStyle,
+                  { paddingHorizontal: 24, paddingBottom: 8, paddingTop: 4 },
+                ]}
+              >
                 {`// ${(SORTS.find((s) => s.key === sort)?.label ?? "").toUpperCase()}`}
               </Text>
             ) : null
           }
-          ListEmptyComponent={
-            trimmed && placesLoading ? (
-              <View className="items-center pt-24">
-                <ActivityIndicator color={iconColor} />
-              </View>
-            ) : (
-              <FindEmptyState query={trimmed} hasTags={selectedTags.length > 0} />
-            )
-          }
-          ListFooterComponent={
-            trimmed && placesLoading && rows.length > 0 ? (
-              <View className="items-center py-4">
-                <ActivityIndicator color={iconColor} />
-              </View>
-            ) : null
-          }
+          ListEmptyComponent={<FindEmptyState query={trimmed} hasTags={selectedTags.length > 0} />}
           initialNumToRender={12}
           maxToRenderPerBatch={12}
           windowSize={5}
           removeClippedSubviews
         />
 
-      <PinDetails
-        pin={selected}
-        currentUserId={user.id}
-        onClose={() => setSelected(null)}
-        onShowOnMap={goToPinOnMap}
-        onEdit={(pin) => {
-          setSelected(null);
-          setEditing(pin);
-        }}
-      />
+        <PinDetails
+          pin={selected}
+          currentUserId={user.id}
+          onClose={() => setSelected(null)}
+          onShowOnMap={goToPinOnMap}
+          onEdit={(pin) => {
+            setSelected(null);
+            setEditing(pin);
+          }}
+        />
 
-      <PinComposer
-        visible={!!editing}
-        coordinate={
-          editing
-            ? { latitude: editing.latitude, longitude: editing.longitude }
-            : null
-        }
-        editingPin={editing}
-        userId={user.id}
-        pinCount={myPinCount}
-        onClose={() => setEditing(null)}
-        onSaved={() => setEditing(null)}
-      />
+        <PinComposer
+          visible={!!editing}
+          coordinate={
+            editing
+              ? { latitude: editing.latitude, longitude: editing.longitude }
+              : null
+          }
+          editingPin={editing}
+          userId={user.id}
+          pinCount={myPinCount}
+          onClose={() => setEditing(null)}
+          onSaved={() => setEditing(null)}
+        />
       </SafeAreaView>
     </ScreenBackground>
   );

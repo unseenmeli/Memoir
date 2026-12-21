@@ -9,7 +9,7 @@
     "scheme": "memoire",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.jsventures.memoire",
+      "bundleIdentifier": "com.jsventures.memoireapp",
       "config": {
         "usesNonExemptEncryption": false
       },
