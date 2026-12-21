@@ -1,3 +1,4 @@
+import { COUNTRY_NAMES } from "@/lib/country-names";
 import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
@@ -350,24 +351,62 @@ function ProfileContent({ user }: { user: User }) {
             </Pressable>
 
             <View className="flex-1 gap-2.5">
-              <Stat
-                label="Pins"
-                value={String(pinCount)}
-                fg={palette.heroFg}
-                fgDim={palette.heroFgDim}
-              />
-              <Stat
-                label={countryCount === 1 ? "Country" : "Countries"}
-                value={String(countryCount)}
-                fg={palette.heroFg}
-                fgDim={palette.heroFgDim}
-              />
-              <Stat
-                label={tagCount === 1 ? "Tag" : "Tags"}
-                value={String(tagCount)}
-                fg={palette.heroFg}
-                fgDim={palette.heroFgDim}
-              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${pinCount} pins, open Find`}
+                onPress={() => router.navigate("/(tabs)/find")}
+              >
+                <Stat
+                  label="Pins"
+                  value={String(pinCount)}
+                  fg={palette.heroFg}
+                  fgDim={palette.heroFgDim}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${countryCount} countries, show countries`}
+                onPress={() =>
+                  Alert.alert(
+                    "Countries",
+                    [
+                      ...new Set(
+                        pins
+                          .map((pin) => pin.country)
+                          .filter((country): country is string =>
+                            Boolean(country),
+                          ),
+                      ),
+                    ]
+                      .map(
+                        (country) =>
+                          COUNTRY_NAMES[country.toUpperCase()] ??
+                          country.toUpperCase(),
+                      )
+                      .sort()
+                      .join("\n") || "No countries yet.",
+                  )
+                }
+              >
+                <Stat
+                  label={countryCount === 1 ? "Country" : "Countries"}
+                  value={String(countryCount)}
+                  fg={palette.heroFg}
+                  fgDim={palette.heroFgDim}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${tagCount} tags, open Find`}
+                onPress={() => router.navigate("/(tabs)/find")}
+              >
+                <Stat
+                  label={tagCount === 1 ? "Tag" : "Tags"}
+                  value={String(tagCount)}
+                  fg={palette.heroFg}
+                  fgDim={palette.heroFgDim}
+                />
+              </Pressable>
             </View>
           </View>
         </View>
@@ -428,69 +467,69 @@ function ProfileContent({ user }: { user: User }) {
 
   return (
     <ScreenBackground>
-    <SafeAreaView className="flex-1" edges={["top"]}>
-      <FlatList
-        data={pins}
-        keyExtractor={(item) => item.id}
-        numColumns={2}
-        renderItem={({ item, index }) => (
+      <SafeAreaView className="flex-1" edges={["top"]}>
+        <FlatList
+          data={pins}
+          keyExtractor={(item) => item.id}
+          numColumns={2}
+          renderItem={({ item, index }) => (
           <PinTile pin={item} index={index} onPress={() => setSelected(item)} />
-        )}
-        ListHeaderComponent={header}
-        ListEmptyComponent={isLoading ? null : <EmptyCollage />}
-        columnWrapperStyle={{ paddingHorizontal: 19 }}
-        // Clear the floating tab bar so the last pins aren't hidden under it.
-        contentContainerStyle={{ paddingBottom: barHeight + 24 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={palette.textDim}
-            colors={[palette.accent]}
-            progressBackgroundColor={palette.surface}
-          />
-        }
-        showsVerticalScrollIndicator={false}
-        // Virtualization: only tiles near the viewport are rendered.
-        initialNumToRender={8}
-        maxToRenderPerBatch={10}
-        windowSize={5}
-        removeClippedSubviews
-      />
+          )}
+          ListHeaderComponent={header}
+          ListEmptyComponent={isLoading ? null : <EmptyCollage />}
+          columnWrapperStyle={{ paddingHorizontal: 19 }}
+          // Clear the floating tab bar so the last pins aren't hidden under it.
+          contentContainerStyle={{ paddingBottom: barHeight + 24 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={palette.textDim}
+              colors={[palette.accent]}
+              progressBackgroundColor={palette.surface}
+            />
+          }
+          showsVerticalScrollIndicator={false}
+          // Virtualization: only tiles near the viewport are rendered.
+          initialNumToRender={8}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews
+        />
 
-      <PinDetails
-        pin={selected}
-        currentUserId={user.id}
-        onClose={() => setSelected(null)}
-        onShowOnMap={goToPinOnMap}
-        onEdit={(pin) => {
-          setSelected(null);
-          setEditing(pin);
-        }}
-      />
+        <PinDetails
+          pin={selected}
+          currentUserId={user.id}
+          onClose={() => setSelected(null)}
+          onShowOnMap={goToPinOnMap}
+          onEdit={(pin) => {
+            setSelected(null);
+            setEditing(pin);
+          }}
+        />
 
-      <PinComposer
-        visible={!!editing}
-        coordinate={
-          editing
-            ? { latitude: editing.latitude, longitude: editing.longitude }
-            : null
-        }
-        editingPin={editing}
-        userId={user.id}
-        pinCount={pinCount}
-        onClose={() => setEditing(null)}
-        onSaved={() => setEditing(null)}
-      />
+        <PinComposer
+          visible={!!editing}
+          coordinate={
+            editing
+              ? { latitude: editing.latitude, longitude: editing.longitude }
+              : null
+          }
+          editingPin={editing}
+          userId={user.id}
+          pinCount={pinCount}
+          onClose={() => setEditing(null)}
+          onSaved={() => setEditing(null)}
+        />
 
-      <AvatarPicker
-        visible={avatarSheet}
-        currentUrl={profile?.avatar?.url}
-        initial={initial}
-        onClose={() => setAvatarSheet(false)}
-        onConfirm={saveAvatar}
-      />
-    </SafeAreaView>
+        <AvatarPicker
+          visible={avatarSheet}
+          currentUrl={profile?.avatar?.url}
+          initial={initial}
+          onClose={() => setAvatarSheet(false)}
+          onConfirm={saveAvatar}
+        />
+      </SafeAreaView>
     </ScreenBackground>
   );
 }
